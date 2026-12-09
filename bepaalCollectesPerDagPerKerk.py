@@ -49,54 +49,77 @@ def collectesPerDagNaarDataframe(data: list[CollectesPerDag]) -> pd.DataFrame:
 
     return pd.DataFrame(rows)
 
-def bepaalCollectes2025():
-    churchesHeaders = [f"{church}_{i}" for church in kerken for i in range(1, 4)]
-    xls = pd.ExcelFile(r"input/Collecterooster_PGK_2026___Definitief_12-11-2025.xlsx")
-    df = xls.parse(sheet_name="Collectes 2026 A4 per kerk", index_col=0, skiprows=1, nrows=81, names=["Datum", "Bijzonderheden"] + churchesHeaders)
-    df.index  = df.index.to_series().ffill()
+def process_church_sheet(df: pd.DataFrame, kerk: str) -> List[CollectesPerDag]:
+    """Process a single church sheet and return list of CollectesPerDag."""
+    # Rename columns: Datum, Bijzonderheden, 1ste rondgang, 2de, 3de
+    df.columns = ["Datum", "Bijzonderheden", "1", "2", "3"]
+
+    # Forward fill the dates
+    df["Datum"] = df["Datum"].ffill()
+
+    # Replace K&E and remove "Wel samenkomst, geen collecte"
     df.replace("K&E", "Kerk en Eredienst", inplace=True)
     df.replace("Wel samenkomst, geen collecte", np.nan, inplace=True)
-    df.dropna(inplace=True, how="all", subset=churchesHeaders)
+
+    # Drop rows where all collecte columns are NaN
+    df.dropna(inplace=True, how="all", subset=["1", "2", "3"])
+
+    # Filter out non-date rows (like "Legenda") by converting to datetime and dropping NaT
+    df["Datum"] = pd.to_datetime(df["Datum"], errors="coerce")
+    df = df.dropna(subset=["Datum"])
+
+    dates = df["Datum"].unique()
+    collections: List[CollectesPerDag] = []
+
+    for data in dates:
+        church_data_df = df[df["Datum"] == data]
+
+        collectionPerDay: CollectesPerDag = CollectesPerDag(data, "", [])
+
+        def AddCollectionForItem(row):
+            for i in ["1", "2", "3"]:
+                item = row[i]
+                if pd.notna(item):
+                    if item not in [collection.doel for collection in collectionPerDay.collectes]:
+                        collectionPerDay.collectes.append(CollecteItem(int(i), item))
+
+        if len(church_data_df) == 1:  # only one row for this date
+            row = church_data_df.iloc[0]
+            specialItem = row["Bijzonderheden"]
+            if pd.notna(specialItem):
+                collectionPerDay.bijzonderheden = specialItem
+            AddCollectionForItem(row)
+        else:  # multiple rows for this date
+            specialItems = church_data_df["Bijzonderheden"].dropna().values
+            if len(specialItems) > 0:
+                collectionPerDay.bijzonderheden = "| ".join(specialItems)
+            for _, data_row in church_data_df.iterrows():
+                AddCollectionForItem(data_row)
+
+        collections.append(collectionPerDay)
+
+    return collections
+
+def bepaalCollectes2027():
+    xls = pd.ExcelFile(r"input/Collecterooster_PGK_2027_definitief_dd_30-11-2026_drie_varianten.xlsx")
+
+    # Map church codes to sheet names
+    church_sheets = {
+        "BK": "Broederkerk",
+        "OH": "Open Hof",
+        "WK": "Westerkerk"
+    }
 
     for kerk in kerken:
-        churchHeaders = [f"{kerk}_{i}" for i in range(1, 4)]
-        church_df = df[["Bijzonderheden"] + churchHeaders]
-        church_df.dropna(inplace=True, how="all", subset=churchHeaders)
-        church_df.rename(columns={churchHeaders[0]: "1", churchHeaders[1]: "2", churchHeaders[2]: "3"}, inplace=True)
-        dates = church_df.index.unique()
-
-        collections: List[CollectesPerDag] = []
-        for data in dates:
-            church_data_df = church_df.loc[data]
-
-            collectionPerDay: CollectesPerDag = CollectesPerDag(data, "", [])
-            def AddCollectionForItem(object):
-                for i in range(1, 4):
-                    item = object[str(i)]
-                    if (item == item):  # not NaN
-                        if item not in [collection.doel for collection in collectionPerDay.collectes]:
-                            collectionPerDay.collectes.append(CollecteItem(i, item))
-
-            if (isinstance(church_data_df, pd.Series)): # only one row for this data
-                specialItem = church_data_df["Bijzonderheden"]
-                if (specialItem == specialItem):  # not NaN
-                    collectionPerDay.bijzonderheden = specialItem
-                AddCollectionForItem(church_data_df)
-
-            else: # multiple rows for this date
-                specialItems = church_data_df["Bijzonderheden"].dropna().values
-                if (len(specialItems) > 0):
-                    collectionPerDay.bijzonderheden = "| ".join(specialItems)
-                for row, data_row in church_data_df.iterrows():
-                    AddCollectionForItem(data_row)
-
-            collections.append(collectionPerDay)
+        sheet_name = church_sheets[kerk]
+        df = xls.parse(sheet_name=sheet_name, header=None, skiprows=2)
+        collections = process_church_sheet(df, kerk)
 
         df_resultaat = collectesPerDagNaarDataframe(collections)
         df_resultaat.to_excel(BepaalOutputBestandCollectPerDag(kerk), index=False)
 
 
 if __name__ == "__main__":
-    bepaalCollectes2025()
+    bepaalCollectes2027()
 
     

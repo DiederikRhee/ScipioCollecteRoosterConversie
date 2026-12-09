@@ -13,9 +13,14 @@ class CollecteLoopTijd:
 def collectes_per_dag_naar_scipio_csv(inputBestand: Path, outputBestand: Path):
     input_df = pd.read_excel(inputBestand)
 
+    # Ensure Datum column is parsed as datetime, filter out non-date rows
+    input_df["Datum"] = pd.to_datetime(input_df["Datum"], errors="coerce")
+    input_df = input_df.dropna(subset=["Datum"])
+
     looptijden : List[CollecteLoopTijd] = []
     for _, data_row in input_df.iterrows():
-        dag : datetime.date = data_row["Datum"].to_pydatetime().date()
+        datum_val = data_row["Datum"]
+        dag : datetime.date = datum_val.to_pydatetime().date()
         vanaf = datetime.datetime.combine(dag, datetime.time(0,0)) - datetime.timedelta(days=2) #bij voorkeur 2 dagen van tevoren
         tot = datetime.datetime.combine(dag, datetime.time(23,59)) + datetime.timedelta(days=4) #bij voorkeur tot 4 dagen erna
 
