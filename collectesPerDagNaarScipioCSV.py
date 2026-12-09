@@ -59,8 +59,7 @@ def collectes_per_dag_naar_scipio_csv(inputBestand: Path, outputBestand: Path):
                 "Naam": doel,
                 "Omschrijving": f"Collecte van {looptijd.Dag.strftime('%d-%m-%Y')}",
                 "Van": looptijd.Van.strftime("%d-%m-%Y %H:%M"),
-                "Tot": tot.strftime("%d-%m-%Y %H:%M"),
-                "Opbrengst weergeven": "HIDE"
+                "Tot": tot.strftime("%d-%m-%Y %H:%M")
             })
 
     output_df = pd.DataFrame(collectes)
