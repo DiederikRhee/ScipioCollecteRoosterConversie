@@ -58,15 +58,9 @@ def collectes_per_dag_naar_scipio_csv(inputBestand: Path, outputBestand: Path):
             collectes.append({
                 "Naam": doel,
                 "Omschrijving": f"Collecte van {looptijd.Dag.strftime('%d-%m-%Y')}",
-                "Video URL": "",
-                "Website URL": "",
                 "Van": looptijd.Van.strftime("%d-%m-%Y %H:%M"),
                 "Tot": tot.strftime("%d-%m-%Y %H:%M"),
-                "Opbrengst weergeven": "HIDE",
-                "Verborgen": "",
-                "Is het doelbedrag zichtbaar voor leden?": "",
-                "Doelbedrag": "",
-                "Opbrengst uit de collectezak": ""
+                "Opbrengst weergeven": "HIDE"
             })
 
     output_df = pd.DataFrame(collectes)
