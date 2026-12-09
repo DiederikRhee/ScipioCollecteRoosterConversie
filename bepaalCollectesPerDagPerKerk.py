@@ -49,6 +49,15 @@ def collectesPerDagNaarDataframe(data: list[CollectesPerDag]) -> pd.DataFrame:
 
     return pd.DataFrame(rows)
 
+def clean_doel(doel: str) -> str:
+    """Clean up collecte doel by removing description separators like '-------- ... --------'."""
+    if pd.isna(doel):
+        return doel
+    # Remove anything after newline followed by dashes (e.g., "\n -------- Kinderkerstviering --------")
+    import re
+    doel = re.sub(r'\s*\n\s*-{5,}.*', '', doel)
+    return doel.strip()
+
 def process_church_sheet(df: pd.DataFrame, kerk: str) -> List[CollectesPerDag]:
     """Process a single church sheet and return list of CollectesPerDag."""
     # Rename columns: Datum, Bijzonderheden, 1ste rondgang, 2de, 3de
@@ -60,6 +69,10 @@ def process_church_sheet(df: pd.DataFrame, kerk: str) -> List[CollectesPerDag]:
     # Replace K&E and remove "Wel samenkomst, geen collecte"
     df.replace("K&E", "Kerk en Eredienst", inplace=True)
     df.replace("Wel samenkomst, geen collecte", np.nan, inplace=True)
+
+    # Clean up collecte doelen (remove description separators)
+    for col in ["1", "2", "3"]:
+        df[col] = df[col].apply(clean_doel)
 
     # Drop rows where all collecte columns are NaN
     df.dropna(inplace=True, how="all", subset=["1", "2", "3"])
