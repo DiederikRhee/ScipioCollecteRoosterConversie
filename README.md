@@ -22,6 +22,8 @@ Dit stuk code maakt een Scipio csv bestand. Als input leest hij de excel in van 
 4. T.b.v. correcte volgorde in de Scipio app, wordt de eindtijd iets aangepast. De volgorde van alle zichtbare collectes in de app is immers op chronologische volgorde van de eindtijd. Dus collecte 1 wordt op 23:57 gezet, collecte 2 op 23:58 en collecte 3 op 23:59.
 5. Nieuwjaar (1 januari): collecte start op de dag zelf (00:00), niet 2 dagen van tevoren
 6. Oudjaar (31 december): collecte eindigt op de dag zelf (23:59), niet 4 dagen later
+7. Zendingsbus: per maand een vaste collecte die de gehele maand loopt (eerste dag van de maand 00:00 tot en met de laatste dag van de maand 23:59), met als omschrijving bijvoorbeeld "Zendingsbus januari 2027". Omdat de Scipio app collectes sorteert op eindtijd en de Zendingsbus altijd als laatste collectie getoond moet worden, eindigen andere collectes die ook op de laatste dag van de maand om 23:59 eindigen één minuut eerder (23:58).
+8. Verjaardagsfonds: één vast item voor het gehele jaar (01-01 t/m 31-12, van 00:00 tot 23:59 op de laatste dag van het jaar) met als titel "Verjaardagsfonds" en een vaste, langere omschrijving. Dit item staat altijd helemaal onderaan in de app, ook onder de Zendingsbus.
 
 ## Hoe te gebruiken
 1. Installeer uv (zie: https://docs.astral.sh/uv/getting-started/installation/)
