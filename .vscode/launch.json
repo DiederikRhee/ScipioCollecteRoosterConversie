@@ -1,0 +1,33 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Stap 2: Voeg collecte afbeeldingen toe (dry-run)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/voeg_collecte_afbeeldingen_toe.py",
+            "args": ["--dry-run"],
+            "envFile": "${workspaceFolder}/.env",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Stap 2: Voeg collecte afbeeldingen toe (echt)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/voeg_collecte_afbeeldingen_toe.py",
+            "envFile": "${workspaceFolder}/.env",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "console": "integratedTerminal"
+        },
+        {
+            "name": "Stap 1: Excel naar Scipio CSV (main.py)",
+            "type": "debugpy",
+            "request": "launch",
+            "program": "${workspaceFolder}/main.py",
+            "envFile": "${workspaceFolder}/.env",
+            "python": "${workspaceFolder}/.venv/Scripts/python.exe",
+            "console": "integratedTerminal"
+        }
+    ]
+}
