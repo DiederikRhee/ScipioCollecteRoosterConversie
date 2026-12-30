@@ -267,6 +267,7 @@ def find_image_for_donation(
     """Bepaal welke afbeelding bij een collecte hoort, of None."""
     name = donation.get("name", "").lower()
 
+    # Specifieke mapping voor bekende doelen
     for key, filename in IMAGE_MAPPING.items():
         if key == "overige":
             continue
@@ -276,12 +277,11 @@ def find_image_for_donation(
             path = images_dir / filename
             return path if path.exists() else None
 
-    if "overige" in name:
-        # Willekeurig kies een van collecte2 t/m 8
-        candidates = [images_dir / f for f in OVERIGE_IMAGES]
-        existing = [c for c in candidates if c.exists()]
-        if existing:
-            return random.choice(existing)
+    # Alles andere: willekeurig kies een van collecte2 t/m 8
+    candidates = [images_dir / f for f in OVERIGE_IMAGES]
+    existing = [c for c in candidates if c.exists()]
+    if existing:
+        return random.choice(existing)
 
     return None
 
