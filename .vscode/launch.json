@@ -16,6 +16,7 @@
             "type": "debugpy",
             "request": "launch",
             "program": "${workspaceFolder}/voeg_collecte_afbeeldingen_toe.py",
+            "args": [],
             "envFile": "${workspaceFolder}/.env",
             "python": "${workspaceFolder}/.venv/Scripts/python.exe",
             "console": "integratedTerminal"

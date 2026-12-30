@@ -10,7 +10,7 @@ Stap 2 van de workflow (stap 1, de CSV-import, blijft handmatig):
 6. Upload de afbeelding en koppel deze aan de collecte via PATCH.
 
 Gebruik:
-    uv run voeg_collecte_afbeeldingen_toe.py [--dry-run]
+    uv run voeg_collecte_afbeeldingen_toe.py [--dry-run] [--max N]
 
 Instellingen komen uit een .env-bestand (niet in git!) of via interactieve prompts.
 Zie .env.example voor de benodigde variabelen.
@@ -39,6 +39,45 @@ IMAGE_MAPPING: dict[str, str] = {
     "avondmaal": "Afbeelding collecte8.jpg",
     "overige": None,  # speciaal: willekeurig kies uit collecte2 t/m 7
 }
+
+# Velden die via PATCH naar de API mogen worden gestuurd.
+# Read-only velden (zoals _id, createdAt, updatedAt) worden eruit gefilterd,
+# want die veroorzaken een 400 Bad Request.
+WRITABLE_DONATION_FIELDS = {
+    "name",
+    "description",
+    "videoUrl",
+    "articleUrl",
+    "beginDate",
+    "endDate",
+    "showCollected",
+    "isHidden",
+    "targetAmountVisible",
+    "images",
+}
+
+
+def _filter_writable_fields(donation: dict[str, Any]) -> dict[str, Any]:
+    """Filter een collecte-object zodat alleen writable velden overblijven.
+
+    Velden die de browser ook altijd meestuurt (videoUrl, articleUrl,
+    targetAmountVisible) worden met een default-waarde aangevuld als ze
+    ontbreken in de GET-response, zodat de payload exact overeenkomt met
+    wat de browser zou sturen.
+    """
+    result: dict[str, Any] = {}
+    for field in WRITABLE_DONATION_FIELDS:
+        if field == "videoUrl":
+            result[field] = donation.get(field) or ""
+        elif field == "articleUrl":
+            result[field] = donation.get(field) or ""
+        elif field == "targetAmountVisible":
+            result[field] = donation.get(field, False)
+        elif field == "isHidden":
+            result[field] = donation.get(field, False)
+        else:
+            result[field] = donation.get(field)
+    return result
 
 OVERIGE_IMAGES = [
     f"Afbeelding collecte{i}.jpg" for i in range(2, 8)
@@ -201,15 +240,21 @@ class ScipioClient:
                 else:
                     batch = []
 
-                # Bescherming tegen oneindige lus
-                batch_ids = {d.get("_id") for d in batch if d.get("_id")}
-                if batch_ids and batch_ids.issubset(seen_ids):
-                    break
-                seen_ids.update(batch_ids)
+                # Bescherming tegen oneindige lus + dedupe op _id (dezelfde
+                # collecte kan in meerdere jaren voorkomen)
+                new_batch = []
+                for d in batch:
+                    did = d.get("_id")
+                    if did and did not in seen_ids:
+                        seen_ids.add(did)
+                        new_batch.append(d)
 
-                if batch:
-                    year_had_results = True
-                    all_donations.extend(batch)
+                if not new_batch:
+                    # Geen nieuwe collectes in deze batch, stop met dit jaar
+                    break
+
+                year_had_results = True
+                all_donations.extend(new_batch)
 
                 if len(batch) < limit:
                     break
@@ -258,7 +303,13 @@ class ScipioClient:
         return image_id
 
     def patch_donation(self, donation_id: str, payload: dict[str, Any]) -> None:
-        """Werk een collecte bij (PATCH)."""
+        """Werk een collecte bij (PATCH).
+
+        Gebruikt zowel de Authorization Bearer token (via self.session) als
+        de membership_id header. Voegt ook Referer en een browser-achtige
+        User-Agent toe, omdat de API die lijkt te verwachten (zoals te zien
+        is in de browser-HAR).
+        """
         if self.dry_run:
             print(f"[dry-run] PATCH collecte {donation_id} (gesimuleerd)")
             return
@@ -267,12 +318,21 @@ class ScipioClient:
             f"{BASE_URL}/admin/communities/{self.community_id}"
             f"/modules/{self.module_id}/donations/{donation_id}"
         )
-        resp = self.session.patch(
-            url,
-            json=payload,
-            headers={**self._auth_headers(), "Content-Type": "application/json"},
-            timeout=30,
-        )
+        headers = {
+            **self._auth_headers(),
+            "Accept": "application/json, text/plain, */*",
+            "Content-Type": "application/json",
+            "Referer": "https://beheer.scipio-app.nl/management/",
+            "User-Agent": (
+                "Mozilla/5.0 (iPad; CPU OS 18_5 like Mac OS X) "
+                "AppleWebKit/605.1.15 (KHTML, like Gecko) "
+                "Version/18.5 Mobile/15E148 Safari/604.1"
+            ),
+            "sec-ch-ua": '"Google Chrome";v="159", "Not/A)Brand";v="8", "Chromium";v="159"',
+            "sec-ch-ua-mobile": "?1",
+            "sec-ch-ua-platform": '"iOS"',
+        }
+        resp = self.session.patch(url, json=payload, headers=headers, timeout=30)
         resp.raise_for_status()
         print(f"  collecte bijgewerkt: {donation_id}")
 
@@ -338,7 +398,7 @@ def find_image_for_donation(
 
 # ------------------------------------------------------------------ main
 
-def run(dry_run: bool = False, env_path: Path | None = None) -> int:
+def run(dry_run: bool = False, max_count: int | None = None, env_path: Path | None = None) -> int:
     if env_path is None:
         env_path = Path(__file__).with_suffix(".env")
     env = load_env(env_path)
@@ -393,6 +453,18 @@ def run(dry_run: bool = False, env_path: Path | None = None) -> int:
 
     print(f"\n{len(donations)} collectes opgehaald")
 
+    # Sorteer op eindtijd (oplopend) zodat de eerst-aflopende collecte eerst komt
+    def _sort_key(d: dict[str, Any]) -> dt.datetime:
+        end = d.get("endDate")
+        if end:
+            try:
+                return dt.datetime.fromisoformat(end.replace("Z", "+00:00"))
+            except ValueError:
+                pass
+        return dt.datetime.min.replace(tzinfo=dt.timezone.utc)
+
+    donations.sort(key=_sort_key)
+
     processed = 0
     skipped_past = 0
     skipped_hidden = 0
@@ -401,6 +473,9 @@ def run(dry_run: bool = False, env_path: Path | None = None) -> int:
     errors = 0
 
     for donation in donations:
+        if max_count is not None and processed >= max_count:
+            break
+
         donation_id = donation.get("_id")
         name = donation.get("name", "(zonder naam)")
         end_date = donation.get("endDate")
@@ -423,9 +498,11 @@ def run(dry_run: bool = False, env_path: Path | None = None) -> int:
             print(f"  GEEN MATCH: {name} (geen passende afbeelding)")
             continue
 
+        # Deze collecte wordt daadwerkelijk verwerkt (telt mee voor --max)
+        processed += 1
+
         if dry_run:
             print(f"[dry-run] zou {name} koppelen aan {image_path.name}")
-            processed += 1
             continue
 
         try:
@@ -434,11 +511,24 @@ def run(dry_run: bool = False, env_path: Path | None = None) -> int:
             images = list(full.get("images") or [])
             images.append({"_id": image_id})
             full["images"] = images
-            client.patch_donation(donation_id, full)
+            patch_payload = _filter_writable_fields(full)
+            print(f"  PATCH payload: {json.dumps(patch_payload, ensure_ascii=False)[:500]}", file=sys.stderr)
+            client.patch_donation(donation_id, patch_payload)
             processed += 1
         except requests.RequestException as exc:
             errors += 1
-            print(f"  FOUT bij {name}: {exc}", file=sys.stderr)
+            if hasattr(exc, "response") and exc.response is not None:
+                print(
+                    f"  FOUT bij {name}: {exc} — HTTP {exc.response.status_code}",
+                    file=sys.stderr,
+                )
+                try:
+                    body = exc.response.json()
+                    print(f"  API response body: {json.dumps(body, ensure_ascii=False)[:1000]}", file=sys.stderr)
+                except Exception:
+                    print(f"  API response text: {exc.response.text[:1000]}", file=sys.stderr)
+            else:
+                print(f"  FOUT bij {name}: {exc}", file=sys.stderr)
 
     print("\n=== Resultaat ===")
     print(f"  Verwerkt:      {processed}")
@@ -461,6 +551,13 @@ def main() -> None:
         help="Toon alleen wat er zou gebeuren, zonder wijzigingen.",
     )
     parser.add_argument(
+        "--max",
+        type=int,
+        default=None,
+        help="Verwerk maximaal N collectes (handig voor een test met één collecte). "
+             "Overgeslagen collectes (verleden, verborgen, etc.) tellen niet mee.",
+    )
+    parser.add_argument(
         "--env",
         type=Path,
         default=None,
@@ -468,7 +565,9 @@ def main() -> None:
     )
     args = parser.parse_args()
 
-    sys.exit(run(dry_run=args.dry_run, env_path=args.env))
+    sys.exit(
+        run(dry_run=args.dry_run, max_count=args.max, env_path=args.env)
+    )
 
 
 if __name__ == "__main__":
