@@ -36,11 +36,12 @@ BASE_URL = "https://beheer.scipio-app.nl/api/v2"
 IMAGE_MAPPING: dict[str, str] = {
     "zending": "Afbeelding collecte1.jpg",
     "verjaardagsfonds": "Afbeelding Verjaardagsfonds.jpg",
-    "overige": None,  # speciaal: willekeurig kies uit collecte2 t/m 8
+    "avondmaal": "Afbeelding collecte8.jpg",
+    "overige": None,  # speciaal: willekeurig kies uit collecte2 t/m 7
 }
 
 OVERIGE_IMAGES = [
-    f"Afbeelding collecte{i}.jpg" for i in range(2, 9)
+    f"Afbeelding collecte{i}.jpg" for i in range(2, 8)
 ]
 
 
@@ -159,26 +160,67 @@ class ScipioClient:
 
     # ---------------------------------------------------------------- donations
 
-    def get_donations(self, year: int | None = None) -> list[dict[str, Any]]:
-        """Haal alle collectes op (optioneel gefilterd op jaar)."""
+    def get_donations(self) -> list[dict[str, Any]]:
+        """Haal alle collectes op voor alle jaren, met paginering (skip/limit).
+
+        Probeert opeenvolgende jaren (vanaf dit jaar) totdat een jaar geen
+        resultaten meer oplevert. Unieke collectes worden samengevoegd.
+        """
         url = (
             f"{BASE_URL}/admin/communities/{self.community_id}"
             f"/modules/{self.module_id}/donations"
         )
-        params: dict[str, Any] = {"limit": 200, "sort": "endDate:desc"}
-        if year is not None:
-            params["year"] = year
-        resp = self.session.get(url, params=params, timeout=30)
-        resp.raise_for_status()
-        data = resp.json()
-        # De API kan een lijst retourneren of een object met een 'data'/'items' key.
-        if isinstance(data, list):
-            return data
-        if isinstance(data, dict):
-            for key in ("data", "items", "donations"):
-                if key in data and isinstance(data[key], list):
-                    return data[key]
-        return []
+        limit = 200
+        all_donations: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        current_year = dt.datetime.now().year
+
+        for year in range(current_year, current_year + 2):
+            skip = 0
+            year_had_results = False
+
+            while True:
+                params: dict[str, Any] = {
+                    "limit": limit,
+                    "skip": skip,
+                    "sort": "endDate:desc",
+                    "year": year,
+                }
+                resp = self.session.get(url, params=params, timeout=10)
+                resp.raise_for_status()
+                data = resp.json()
+                if isinstance(data, list):
+                    batch = data
+                elif isinstance(data, dict):
+                    for key in ("data", "items", "donations"):
+                        if key in data and isinstance(data[key], list):
+                            batch = data[key]
+                            break
+                    else:
+                        batch = []
+                else:
+                    batch = []
+
+                # Bescherming tegen oneindige lus
+                batch_ids = {d.get("_id") for d in batch if d.get("_id")}
+                if batch_ids and batch_ids.issubset(seen_ids):
+                    break
+                seen_ids.update(batch_ids)
+
+                if batch:
+                    year_had_results = True
+                    all_donations.extend(batch)
+
+                if len(batch) < limit:
+                    break
+
+                skip += limit
+
+            if not year_had_results:
+                # Geen resultaten voor dit jaar, stop met proberen
+                break
+
+        return all_donations
 
     def get_donation(self, donation_id: str) -> dict[str, Any]:
         """Haal een enkele collecte op (voor read-modify-write)."""
@@ -264,7 +306,13 @@ def is_hidden(donation: dict[str, Any]) -> bool:
 def find_image_for_donation(
     donation: dict[str, Any], images_dir: Path
 ) -> Path | None:
-    """Bepaal welke afbeelding bij een collecte hoort, of None."""
+    """Bepaal welke afbeelding bij een collecte hoort, of None.
+
+    - Specifieke doelen (Zending, Verjaardagsfonds) krijgen hun eigen afbeelding.
+    - Collectes met een naam die begint met 'Col-' krijgen een willekeurige
+      afbeelding uit collecte2 t/m 8.
+    - Alle andere collectes krijgen geen afbeelding (None).
+    """
     name = donation.get("name", "").lower()
 
     # Specifieke mapping voor bekende doelen
@@ -277,12 +325,14 @@ def find_image_for_donation(
             path = images_dir / filename
             return path if path.exists() else None
 
-    # Alles andere: willekeurig kies een van collecte2 t/m 8
-    candidates = [images_dir / f for f in OVERIGE_IMAGES]
-    existing = [c for c in candidates if c.exists()]
-    if existing:
-        return random.choice(existing)
+    # Alleen 'Col-...' collectes krijgen een willekeurige afbeelding (collecte2 t/m 8)
+    if name.startswith("col-"):
+        candidates = [images_dir / f for f in OVERIGE_IMAGES]
+        existing = [c for c in candidates if c.exists()]
+        if existing:
+            return random.choice(existing)
 
+    # Geen match: geen afbeelding
     return None
 
 
